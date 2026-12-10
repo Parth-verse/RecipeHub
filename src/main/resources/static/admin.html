@@ -13,14 +13,38 @@
         <header style="margin-bottom: 25px;">
             <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 6px;">
                 <span class="role-pill" style="font-size: 0.8rem; padding: 4px 10px;">ADMINISTRATOR</span>
-                <h1 style="font-size: 2.2rem; font-weight: 800; margin: 0;">Recipe Moderation Queue</h1>
+                <h1 style="font-size: 2.2rem; font-weight: 800; margin: 0;">Admin Dashboard &amp; Moderation</h1>
             </div>
-            <p style="color: var(--text-muted);">Review pending community recipes before they appear publicly on RecipeHub.</p>
+            <p style="color: var(--text-muted);">Monitor platform activity and review pending community recipes before they go live.</p>
         </header>
+
+        <!-- Platform Analytics Cards (Powered by JDBC PreparedStatement queries) -->
+        <section id="admin-stats-grid" class="stats-grid" aria-label="Platform Statistics">
+            <div class="stat-card">
+                <div class="stat-label">Pending Review</div>
+                <div id="stat-pending" class="stat-value" style="color: var(--status-pending);">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Approved Recipes</div>
+                <div id="stat-approved" class="stat-value" style="color: var(--status-approved);">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Registered Users</div>
+                <div id="stat-users" class="stat-value">--</div>
+                <div id="stat-users-breakdown" class="stat-subtext"></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Reviews &amp; Bookmarks</div>
+                <div id="stat-engagement" class="stat-value">--</div>
+                <div id="stat-avg-rating" class="stat-subtext"></div>
+            </div>
+        </section>
 
         <div id="admin-alert" class="alert"></div>
 
-        <div id="pending-table-container">
+        <h2 style="font-size: 1.4rem; font-weight: 700; margin: 28px 0 12px;">Pending Recipe Queue</h2>
+
+        <div id="pending-table-container" class="table-responsive">
             <table class="admin-table">
                 <thead>
                     <tr>

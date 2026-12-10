@@ -15,10 +15,21 @@
             <h1>Discover Delicious Recipes</h1>
             <p>Explore community-crafted dishes, share your culinary creations, and bookmark your favorites on RecipeHub.</p>
             <form id="hero-search-form" class="search-bar-wrap">
-                <input type="text" id="hero-search-input" class="search-input" placeholder="Search delicious recipes (e.g., Paneer, Biryani, Pasta)..." />
+                <input type="text" id="hero-search-input" class="search-input" placeholder="Search by dish or ingredient (e.g., Paneer, Biryani, Garlic)..." />
                 <button type="submit" class="btn-primary">Search</button>
             </form>
         </header>
+
+        <!-- Trending & Popular Section (JDBC Popularity Aggregation) -->
+        <section id="trending-section" style="margin-bottom: 40px;">
+            <div class="section-title">
+                <h2>🔥 Trending &amp; Most Popular</h2>
+                <a href="recipes.html?sort=rating" class="btn-secondary">Top Rated →</a>
+            </div>
+            <div id="trending-recipes-grid" class="recipe-grid">
+                <!-- Dynamic Trending Cards -->
+            </div>
+        </section>
 
         <!-- Category Shortcuts -->
         <div class="categories-filter">

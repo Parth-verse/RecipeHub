@@ -1,5 +1,5 @@
 /**
- * saved-recipes.js - User bookmarks list and removal
+ * saved-recipes.js - User bookmarks list and CSRF-protected removal
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -19,7 +19,7 @@ async function loadSavedRecipes() {
     grid.innerHTML = '<p style="text-align:center; color: var(--text-muted); grid-column: 1/-1;">Loading your saved recipes...</p>';
 
     try {
-        const res = await fetch('/api/saved-recipes');
+        const res = await apiFetch('/api/saved-recipes');
         if (!res.ok) throw new Error('Failed to load saved recipes');
         const recipes = await res.json();
 
@@ -27,7 +27,7 @@ async function loadSavedRecipes() {
             grid.innerHTML = `
                 <div style="text-align:center; grid-column: 1/-1; padding: 40px 0;">
                     <p style="font-size: 1.1rem; color: var(--text-muted); margin-bottom: 15px;">You haven't saved any recipes yet.</p>
-                    <a href="recipes.html" class="btn-primary">Explore & Save Recipes</a>
+                    <a href="recipes.html" class="btn-primary">Explore &amp; Save Recipes</a>
                 </div>
             `;
             return;
@@ -43,7 +43,7 @@ async function loadSavedRecipes() {
 function renderSavedRecipeCard(recipe) {
     const imgUrl = recipe.imageUrl || window.DEFAULT_RECIPE_IMAGE;
     const ratingDisplay = recipe.averageRating && recipe.averageRating > 0
-        ? `<span class="star">★</span> ${recipe.averageRating.toFixed(1)}`
+        ? `<span class="star">★</span> ${Number(recipe.averageRating).toFixed(1)}`
         : `<span style="color: var(--text-muted); font-weight: normal;">No ratings</span>`;
 
     return `
@@ -69,7 +69,7 @@ function renderSavedRecipeCard(recipe) {
 
 async function handleRemoveBookmark(recipeId) {
     try {
-        const res = await fetch(`/api/recipes/${recipeId}/save`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/recipes/${recipeId}/save`, { method: 'DELETE' });
         const data = await res.json();
 
         if (res.ok) {

@@ -1,8 +1,13 @@
 /**
- * login.js - Authentication handler
+ * login.js - CSRF-protected session authentication handler
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expired') === 'true') {
+        showAlert('login-alert', 'Your session expired. Please log in again.', 'error');
+    }
+
     const loginForm = document.getElementById('login-form');
     if (loginForm) {
         loginForm.addEventListener('submit', handleLoginSubmit);
@@ -20,9 +25,8 @@ async function handleLoginSubmit(e) {
     }
 
     try {
-        const response = await fetch('/api/auth/login', {
+        const response = await apiFetch('/api/auth/login', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password })
         });
 
@@ -38,7 +42,7 @@ async function handleLoginSubmit(e) {
                 } else {
                     window.location.href = 'recipes.html';
                 }
-            }, 800);
+            }, 600);
         } else {
             showAlert('login-alert', data.message || 'Invalid email or password', 'error');
         }
@@ -46,9 +50,4 @@ async function handleLoginSubmit(e) {
         console.error('Login error:', err);
         showAlert('login-alert', 'Network error. Please try again.', 'error');
     }
-}
-
-function fillDemo(email, pass) {
-    document.getElementById('email').value = email;
-    document.getElementById('password').value = pass;
 }

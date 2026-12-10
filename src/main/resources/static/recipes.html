@@ -12,16 +12,37 @@
     <div class="container">
         <header style="margin-bottom: 25px;">
             <h1 style="font-size: 2.2rem; font-weight: 800; margin-bottom: 8px;">Explore Recipes</h1>
-            <p style="color: var(--text-muted);">Browse community-approved recipes, find dishes by category, or search by name.</p>
+            <p style="color: var(--text-muted);">Browse community-approved recipes, search by dish or ingredient, and filter by category or rating.</p>
         </header>
 
-        <!-- Search Bar -->
-        <div style="margin-bottom: 25px;">
+        <!-- Search & Filter Controls -->
+        <div style="margin-bottom: 20px;">
             <form id="recipes-search-form" class="search-bar-wrap" style="max-width: 100%;">
-                <input type="text" id="recipe-search-input" class="search-input" placeholder="Search recipe titles..." />
+                <input type="text" id="recipe-search-input" class="search-input" placeholder="Search recipe titles, ingredients, or descriptions..." />
                 <button type="submit" class="btn-primary">Search</button>
                 <button type="button" class="btn-secondary" id="btn-clear-search">Clear</button>
             </form>
+
+            <div class="filter-controls-row">
+                <div class="filter-control-item">
+                    <label for="filter-min-rating">Minimum Rating</label>
+                    <select id="filter-min-rating" class="form-control">
+                        <option value="">Any Rating</option>
+                        <option value="4.5">4.5★ &amp; above</option>
+                        <option value="4.0">4.0★ &amp; above</option>
+                        <option value="3.0">3.0★ &amp; above</option>
+                    </select>
+                </div>
+                <div class="filter-control-item">
+                    <label for="filter-sort">Sort By</label>
+                    <select id="filter-sort" class="form-control">
+                        <option value="rating">Highest Rated</option>
+                        <option value="newest">Newest First</option>
+                        <option value="title">Title (A–Z)</option>
+                    </select>
+                </div>
+                <div id="results-count-badge" style="margin-left: auto; color: var(--text-muted); font-size: 0.9rem; font-weight: 500;"></div>
+            </div>
         </div>
 
         <!-- Category Filters -->
@@ -34,6 +55,7 @@
             <button class="cat-pill" onclick="setCategoryFilter('Chinese')">Chinese</button>
             <button class="cat-pill" onclick="setCategoryFilter('Mexican')">Mexican</button>
             <button class="cat-pill" onclick="setCategoryFilter('Snacks')">Snacks</button>
+            <button class="cat-pill" onclick="setCategoryFilter('Appetizer')">Appetizer</button>
             <button class="cat-pill" onclick="setCategoryFilter('Dessert')">Dessert</button>
             <button class="cat-pill" onclick="setCategoryFilter('Beverages')">Beverages</button>
         </div>

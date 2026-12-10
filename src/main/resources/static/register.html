@@ -19,15 +19,15 @@
             <form id="register-form">
                 <div class="form-group">
                     <label for="name">Full Name</label>
-                    <input type="text" id="name" class="form-control" placeholder="e.g., Sarah Parker" required />
+                    <input type="text" id="name" class="form-control" placeholder="e.g., Sarah Parker" minlength="2" maxlength="100" required />
                 </div>
                 <div class="form-group">
                     <label for="email">Email Address</label>
-                    <input type="email" id="email" class="form-control" placeholder="sarah@example.com" required />
+                    <input type="email" id="email" class="form-control" placeholder="sarah@example.com" autocomplete="email" required />
                 </div>
                 <div class="form-group">
                     <label for="password">Password</label>
-                    <input type="password" id="password" class="form-control" placeholder="At least 6 characters" minlength="4" required />
+                    <input type="password" id="password" class="form-control" placeholder="At least 8 characters" minlength="8" autocomplete="new-password" required />
                 </div>
                 <div class="form-group">
                     <label for="role">Account Role</label>

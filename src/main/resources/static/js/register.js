@@ -1,5 +1,5 @@
 /**
- * register.js - User registration handler
+ * register.js - CSRF-protected user registration handler
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -16,15 +16,22 @@ async function handleRegisterSubmit(e) {
     const password = document.getElementById('password').value;
     const role = document.getElementById('role').value;
 
-    if (!name || !email || !password) {
-        showAlert('register-alert', 'Please fill in all required fields.', 'error');
+    if (!name || name.length < 2) {
+        showAlert('register-alert', 'Name must be at least 2 characters.', 'error');
+        return;
+    }
+    if (!email) {
+        showAlert('register-alert', 'Please enter a valid email address.', 'error');
+        return;
+    }
+    if (!password || password.length < 8) {
+        showAlert('register-alert', 'Password must be at least 8 characters.', 'error');
         return;
     }
 
     try {
-        const response = await fetch('/api/auth/register', {
+        const response = await apiFetch('/api/auth/register', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name, email, password, role })
         });
 
@@ -34,7 +41,7 @@ async function handleRegisterSubmit(e) {
             showAlert('register-alert', 'Registration successful! Redirecting to login...', 'success');
             setTimeout(() => {
                 window.location.href = 'login.html';
-            }, 1200);
+            }, 1000);
         } else {
             showAlert('register-alert', data.message || 'Registration failed.', 'error');
         }

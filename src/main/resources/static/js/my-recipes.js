@@ -1,5 +1,5 @@
 /**
- * my-recipes.js - Contributor recipes management
+ * my-recipes.js - Contributor recipes management with CSRF-protected delete
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -19,7 +19,7 @@ async function loadMyRecipes() {
     grid.innerHTML = '<p style="text-align:center; color: var(--text-muted); grid-column: 1/-1;">Loading your recipes...</p>';
 
     try {
-        const res = await fetch('/api/recipes/my');
+        const res = await apiFetch('/api/recipes/my');
         if (!res.ok) throw new Error('Failed to load recipes');
         const recipes = await res.json();
 
@@ -50,7 +50,7 @@ function renderMyRecipeCard(recipe) {
             <div class="recipe-card-body">
                 <div class="recipe-meta-top">
                     <span class="card-category">${escapeHtml(recipe.category || 'General')}</span>
-                    <span class="status-badge ${statusClass}">${statusClass}</span>
+                    <span class="status-badge ${escapeHtml(statusClass)}">${escapeHtml(statusClass)}</span>
                 </div>
                 <h3 class="recipe-card-title">${escapeHtml(recipe.title)}</h3>
                 <p class="recipe-card-desc">${escapeHtml(recipe.description || '')}</p>
@@ -70,7 +70,7 @@ async function handleDeleteRecipe(recipeId) {
     if (!confirm('Are you sure you want to delete this recipe? This action cannot be undone.')) return;
 
     try {
-        const res = await fetch(`/api/recipes/${recipeId}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/recipes/${recipeId}`, { method: 'DELETE' });
         const data = await res.json();
 
         if (res.ok) {

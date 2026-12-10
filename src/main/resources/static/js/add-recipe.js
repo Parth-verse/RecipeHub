@@ -1,5 +1,5 @@
 /**
- * add-recipe.js - Create and edit recipes
+ * add-recipe.js - CSRF-protected recipe creation and editing
  */
 
 let editRecipeId = null;
@@ -17,7 +17,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
     }
 
-    // Check if in edit mode
     const urlParams = new URLSearchParams(window.location.search);
     editRecipeId = urlParams.get('edit');
 
@@ -38,7 +37,7 @@ async function setupEditMode() {
     document.title = 'Edit Recipe — RecipeHub';
 
     try {
-        const res = await fetch(`/api/recipes/${editRecipeId}`);
+        const res = await apiFetch(`/api/recipes/${editRecipeId}`);
         if (!res.ok) throw new Error('Recipe not found');
         const recipe = await res.json();
 
@@ -64,15 +63,15 @@ async function handleRecipeFormSubmit(e) {
     const ingredients = document.getElementById('recipe-ingredients').value.trim();
     const instructions = document.getElementById('recipe-instructions').value.trim();
 
-    if (!title || !description || !ingredients || !instructions) {
-        showAlert('recipe-form-alert', 'Please fill in all required fields.', 'error');
+    if (!title || title.length < 3 || !description || !ingredients || !instructions) {
+        showAlert('recipe-form-alert', 'Please fill in all required fields (title at least 3 chars).', 'error');
         return;
     }
 
     const payload = {
         title,
         category,
-        imageUrl: imageUrl || 'https://images.unsplash.com/photo-1495521821757-a1efb6729352?w=600',
+        imageUrl: imageUrl || null,
         description,
         ingredients,
         instructions
@@ -87,9 +86,8 @@ async function handleRecipeFormSubmit(e) {
             method = 'PUT';
         }
 
-        const res = await fetch(url, {
+        const res = await apiFetch(url, {
             method,
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
 
@@ -99,7 +97,7 @@ async function handleRecipeFormSubmit(e) {
             showAlert('recipe-form-alert', data.message || 'Recipe saved successfully!', 'success');
             setTimeout(() => {
                 window.location.href = 'my-recipes.html';
-            }, 1200);
+            }, 1000);
         } else {
             showAlert('recipe-form-alert', data.message || 'Failed to save recipe.', 'error');
         }

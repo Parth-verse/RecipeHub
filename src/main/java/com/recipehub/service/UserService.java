@@ -1,95 +1,114 @@
 package com.recipehub.service;
 
+import com.recipehub.exception.ConflictException;
+import com.recipehub.exception.UnauthorizedActionException;
 import com.recipehub.model.User;
 import com.recipehub.repository.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
- * UserService contains business logic for user management, registration, and login.
+ * UserService contains business logic for user registration, lookup, and internal provisioning.
  */
 @Service
 public class UserService {
 
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    // Constructor injection (Spring automatically injects repository and passwordEncoder)
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
     /**
-     * Registers a new user.
-     * 1. Checks if email is already registered.
-     * 2. Sets default role to EXPLORER if not specified.
-     * 3. Hashes the plain-text password using BCrypt.
-     * 4. Saves the user to the database.
+     * Registers a new user through public self-registration.
+     * ADMIN role is strictly forbidden here and throws UnauthorizedActionException.
      */
-    public User register(User user) {
-        if (userRepository.existsByEmail(user.getEmail())) {
-            throw new IllegalArgumentException("Email is already registered: " + user.getEmail());
+    @Transactional
+    public User registerPublic(String name, String email, String rawPassword, String roleHint) {
+        if (name == null || name.trim().length() < 2 || name.trim().length() > 100) {
+            throw new IllegalArgumentException("Name must be between 2 and 100 characters");
+        }
+        if (email == null || !EMAIL_PATTERN.matcher(email.trim()).matches()) {
+            throw new IllegalArgumentException("Please provide a valid email address");
+        }
+        if (rawPassword == null || rawPassword.length() < 8 || rawPassword.length() > 100) {
+            throw new IllegalArgumentException("Password must be between 8 and 100 characters");
         }
 
-        // Validate and normalize role (default to EXPLORER)
-        if (user.getRole() == null || user.getRole().trim().isEmpty()) {
-            user.setRole("EXPLORER");
-        } else {
-            String roleUpper = user.getRole().trim().toUpperCase();
-            if (roleUpper.equals("ADMIN") || roleUpper.equals("CONTRIBUTOR") || roleUpper.equals("EXPLORER")) {
-                user.setRole(roleUpper);
-            } else {
-                user.setRole("EXPLORER");
-            }
+        String normalizedEmail = email.trim().toLowerCase();
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new ConflictException("This email address is already registered");
         }
 
-        // Hash the plain-text password before saving
-        String hashedPassword = passwordEncoder.encode(user.getPassword());
-        user.setPassword(hashedPassword);
+        String assignedRole = resolvePublicRole(roleHint);
+        String hashedPassword = passwordEncoder.encode(rawPassword);
 
+        User user = new User(name.trim(), normalizedEmail, hashedPassword, assignedRole);
         return userRepository.save(user);
     }
 
+    private String resolvePublicRole(String roleHint) {
+        if (roleHint == null || roleHint.trim().isEmpty()) {
+            return "EXPLORER";
+        }
+        String normalized = roleHint.trim().toUpperCase();
+        if ("ADMIN".equals(normalized)) {
+            throw new UnauthorizedActionException("Administrator registration is not allowed via public registration");
+        }
+        if ("EXPLORER".equals(normalized) || "CONTRIBUTOR".equals(normalized)) {
+            return normalized;
+        }
+        throw new IllegalArgumentException("Invalid role specified. Allowed roles are EXPLORER or CONTRIBUTOR");
+    }
+
     /**
-     * Authenticates a user by email and password.
-     * 1. Finds the user by email in the database.
-     * 2. Uses BCrypt's matches() method to compare raw password with the hashed password.
-     * 3. Returns the user object on success, or throws an error on failure.
+     * Provisions a user with an explicit role (internal startup/admin tooling only).
      */
-    public User login(String email, String rawPassword) {
-        Optional<User> optionalUser = userRepository.findByEmail(email);
-
-        // Check if user exists
-        if (optionalUser.isEmpty()) {
-            throw new IllegalArgumentException("Invalid email or password");
+    @Transactional
+    public User createUserWithRole(String name, String email, String rawPassword, String role) {
+        if (email == null || email.trim().isEmpty()) {
+            throw new IllegalArgumentException("Email is required");
         }
-
-        User user = optionalUser.get();
-
-        // Check if entered password matches the stored BCrypt hash
-        if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
-            throw new IllegalArgumentException("Invalid email or password");
+        String normalizedEmail = email.trim().toLowerCase();
+        Optional<User> existing = userRepository.findByEmail(normalizedEmail);
+        if (existing.isPresent()) {
+            return existing.get();
         }
-
-        return user;
+        String normalizedRole = role != null ? role.trim().toUpperCase() : "EXPLORER";
+        if (!"ADMIN".equals(normalizedRole) && !"CONTRIBUTOR".equals(normalizedRole) && !"EXPLORER".equals(normalizedRole)) {
+            throw new IllegalArgumentException("Unsupported role: " + role);
+        }
+        String hashedPassword = passwordEncoder.encode(rawPassword);
+        User user = new User(name.trim(), normalizedEmail, hashedPassword, normalizedRole);
+        return userRepository.save(user);
     }
 
-    // Find a user by their email address
     public Optional<User> findByEmail(String email) {
-        return userRepository.findByEmail(email);
+        if (email == null) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(email.trim().toLowerCase());
     }
 
-    // Find a user by their database ID
     public Optional<User> findById(Long id) {
         return userRepository.findById(id);
     }
 
-    // Retrieve all users (for Admin)
     public List<User> getAllUsers() {
         return userRepository.findAll();
+    }
+
+    public boolean existsAdminUser() {
+        return userRepository.existsByRole("ADMIN");
     }
 }

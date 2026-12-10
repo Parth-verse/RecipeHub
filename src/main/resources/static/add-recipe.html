@@ -19,20 +19,23 @@
             <form id="recipe-form">
                 <div class="form-group">
                     <label for="recipe-title">Recipe Title *</label>
-                    <input type="text" id="recipe-title" class="form-control" placeholder="e.g., Creamy Garlic Butter Mushrooms" required />
+                    <input type="text" id="recipe-title" class="form-control" placeholder="e.g., Creamy Garlic Butter Mushrooms" minlength="3" required />
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                <div class="form-row-two">
                     <div class="form-group">
                         <label for="recipe-category">Category *</label>
                         <select id="recipe-category" class="form-control" required>
                             <option value="Curry">Curry</option>
                             <option value="Rice">Rice</option>
-                            <option value="Italian">Italian</option>
-                            <option value="Dessert">Dessert</option>
-                            <option value="Appetizer">Appetizer</option>
-                            <option value="Beverage">Beverage</option>
                             <option value="Breakfast">Breakfast</option>
+                            <option value="Italian">Italian</option>
+                            <option value="Chinese">Chinese</option>
+                            <option value="Mexican">Mexican</option>
+                            <option value="Snacks">Snacks</option>
+                            <option value="Appetizer">Appetizer</option>
+                            <option value="Dessert">Dessert</option>
+                            <option value="Beverages">Beverages</option>
                             <option value="Main Course">Main Course</option>
                         </select>
                     </div>

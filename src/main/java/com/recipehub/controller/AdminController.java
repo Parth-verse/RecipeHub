@@ -1,10 +1,10 @@
 package com.recipehub.controller;
 
+import com.recipehub.dto.AdminStatsResponse;
 import com.recipehub.model.Recipe;
-import com.recipehub.model.User;
 import com.recipehub.service.RecipeService;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -12,11 +12,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * AdminController handles moderation and administrative endpoints.
- * Base path: /api/admin
+ * AdminController handles recipe moderation and platform analytics for Administrators.
  */
 @RestController
 @RequestMapping("/api/admin")
+@PreAuthorize("hasRole('ADMIN')")
 public class AdminController {
 
     private final RecipeService recipeService;
@@ -26,91 +26,52 @@ public class AdminController {
     }
 
     /**
-     * Helper method to verify that the current session user has the ADMIN role.
-     * Returns 401 if unauthenticated, 403 if authenticated but not ADMIN, or null if authorized.
+     * GET /api/admin/stats
+     * Returns platform-wide counts and average rating computed via JDBC PreparedStatements.
      */
-    private ResponseEntity<?> checkAdminAuthorization(HttpSession session) {
-        User loggedInUser = (User) session.getAttribute("loggedInUser");
-        if (loggedInUser == null) {
-            return ResponseEntity.status(401).body(Map.of("message", "Please log in"));
-        }
-        if (!"ADMIN".equalsIgnoreCase(loggedInUser.getRole())) {
-            return ResponseEntity.status(403).body(Map.of("message", "Access denied: Admin role required"));
-        }
-        return null; // Authorized
+    @GetMapping("/stats")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<AdminStatsResponse> getPlatformStats() {
+        return ResponseEntity.ok(recipeService.getPlatformStatistics());
     }
 
     /**
-     * Endpoint: GET /api/admin/recipes/pending
-     * Returns all recipes currently awaiting Admin review.
-     * Restricted to ADMIN users only.
+     * GET /api/admin/recipes/pending
+     * Returns all recipes currently awaiting admin moderation.
      */
     @GetMapping("/recipes/pending")
-    public ResponseEntity<?> getPendingRecipes(HttpSession session) {
-        ResponseEntity<?> authCheck = checkAdminAuthorization(session);
-        if (authCheck != null) {
-            return authCheck;
-        }
-
-        List<Recipe> pending = recipeService.getPendingRecipes();
-        return ResponseEntity.ok(pending);
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<Recipe>> getPendingRecipes() {
+        return ResponseEntity.ok(recipeService.getPendingRecipes());
     }
 
     /**
-     * Endpoint: PUT /api/admin/recipes/{id}/approve
+     * PUT /api/admin/recipes/{id}/approve
      * Approves a recipe so it becomes publicly visible.
-     * Restricted to ADMIN users only.
      */
     @PutMapping("/recipes/{id}/approve")
-    public ResponseEntity<?> approveRecipe(@PathVariable Long id, HttpSession session) {
-        ResponseEntity<?> authCheck = checkAdminAuthorization(session);
-        if (authCheck != null) {
-            return authCheck;
-        }
-
-        try {
-            Recipe approved = recipeService.approveRecipe(id);
-            if (approved == null) {
-                return ResponseEntity.status(404).body(Map.of("message", "Recipe not found with id: " + id));
-            }
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("message", "Recipe approved successfully");
-            response.put("id", approved.getId());
-            response.put("status", approved.getStatus());
-
-            return ResponseEntity.ok(response);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> approveRecipe(@PathVariable Long id) {
+        Recipe approved = recipeService.approveRecipe(id);
+        Map<String, Object> response = new HashMap<>();
+        response.put("message", "Recipe approved successfully");
+        response.put("id", approved.getId());
+        response.put("status", approved.getStatus());
+        return ResponseEntity.ok(response);
     }
 
     /**
-     * Endpoint: PUT /api/admin/recipes/{id}/reject
-     * Rejects a recipe.
-     * Restricted to ADMIN users only.
+     * PUT /api/admin/recipes/{id}/reject
+     * Rejects a recipe so it stays hidden from public listings.
      */
     @PutMapping("/recipes/{id}/reject")
-    public ResponseEntity<?> rejectRecipe(@PathVariable Long id, HttpSession session) {
-        ResponseEntity<?> authCheck = checkAdminAuthorization(session);
-        if (authCheck != null) {
-            return authCheck;
-        }
-
-        try {
-            Recipe rejected = recipeService.rejectRecipe(id);
-            if (rejected == null) {
-                return ResponseEntity.status(404).body(Map.of("message", "Recipe not found with id: " + id));
-            }
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("message", "Recipe rejected successfully");
-            response.put("id", rejected.getId());
-            response.put("status", rejected.getStatus());
-
-            return ResponseEntity.ok(response);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> rejectRecipe(@PathVariable Long id) {
+        Recipe rejected = recipeService.rejectRecipe(id);
+        Map<String, Object> response = new HashMap<>();
+        response.put("message", "Recipe rejected successfully");
+        response.put("id", rejected.getId());
+        response.put("status", rejected.getStatus());
+        return ResponseEntity.ok(response);
     }
 }

@@ -1,18 +1,22 @@
 package com.recipehub.controller;
 
+import com.recipehub.config.SecurityUtils;
+import com.recipehub.dto.CategoryStatsResponse;
+import com.recipehub.dto.RecipeRequest;
+import com.recipehub.dto.TrendingRecipeResponse;
 import com.recipehub.model.Recipe;
 import com.recipehub.model.User;
 import com.recipehub.service.RecipeService;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
 
 /**
- * RecipeController handles REST endpoints for recipes.
- * Base path: /api/recipes
+ * RecipeController exposes public recipe discovery/search endpoints and
+ * role-protected recipe authoring endpoints.
  */
 @RestController
 @RequestMapping("/api/recipes")
@@ -25,118 +29,111 @@ public class RecipeController {
     }
 
     /**
-     * Endpoint: GET /api/recipes
-     * Public endpoint: Returns all APPROVED recipes.
-     * Supports optional search keyword and category query parameters.
+     * GET /api/recipes
+     * Public: Returns APPROVED recipes filtered by optional keyword, category, minimum rating, and sort order.
      */
     @GetMapping
     public ResponseEntity<List<Recipe>> getAllApprovedRecipes(
             @RequestParam(required = false) String search,
-            @RequestParam(required = false) String category) {
-        List<Recipe> recipes = recipeService.getApprovedRecipes(search, category);
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) Double minRating,
+            @RequestParam(required = false) String sort) {
+        List<Recipe> recipes = recipeService.getApprovedRecipes(search, category, minRating, sort);
         return ResponseEntity.ok(recipes);
     }
 
     /**
-     * Endpoint: GET /api/recipes/{id}
-     * Public endpoint: Returns details of a specific recipe by ID.
+     * GET /api/recipes/trending
+     * Public: Returns top trending APPROVED recipes computed via JDBC popularity aggregation.
+     */
+    @GetMapping("/trending")
+    public ResponseEntity<List<TrendingRecipeResponse>> getTrendingRecipes(
+            @RequestParam(defaultValue = "6") int limit) {
+        return ResponseEntity.ok(recipeService.getTrendingRecipes(limit));
+    }
+
+    /**
+     * GET /api/recipes/categories/stats
+     * Public: Returns recipe counts and average ratings per category via JDBC aggregation.
+     */
+    @GetMapping("/categories/stats")
+    public ResponseEntity<List<CategoryStatsResponse>> getCategoryStats() {
+        return ResponseEntity.ok(recipeService.getCategoryStatistics());
+    }
+
+    /**
+     * GET /api/recipes/my
+     * Protected: Returns all recipes submitted by the logged-in Contributor or Admin.
+     */
+    @GetMapping("/my")
+    @PreAuthorize("hasAnyRole('CONTRIBUTOR','ADMIN')")
+    public ResponseEntity<?> getMyRecipes() {
+        User currentUser = SecurityUtils.getCurrentUser();
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Authentication required"));
+        }
+        return ResponseEntity.ok(recipeService.getRecipesByUserId(currentUser.getId()));
+    }
+
+    /**
+     * GET /api/recipes/{id}
+     * Public for APPROVED recipes; restricted to owner or ADMIN for PENDING/REJECTED recipes.
      */
     @GetMapping("/{id}")
-    public ResponseEntity<?> getRecipeById(@PathVariable Long id) {
-        Recipe recipe = recipeService.getRecipeById(id);
-        if (recipe == null) {
-            return ResponseEntity.status(404).body(Map.of("message", "Recipe not found with id: " + id));
-        }
+    public ResponseEntity<Recipe> getRecipeById(@PathVariable Long id) {
+        User currentUser = SecurityUtils.getCurrentUser();
+        Recipe recipe = recipeService.getRecipeByIdForViewer(id, currentUser);
         return ResponseEntity.ok(recipe);
     }
 
     /**
-     * Endpoint: GET /api/recipes/my
-     * Protected endpoint: Returns all recipes submitted by the currently logged-in Contributor.
-     */
-    @GetMapping("/my")
-    public ResponseEntity<?> getMyRecipes(HttpSession session) {
-        User loggedInUser = (User) session.getAttribute("loggedInUser");
-        if (loggedInUser == null) {
-            return ResponseEntity.status(401).body(Map.of("message", "Please log in to view your recipes"));
-        }
-
-        List<Recipe> myRecipes = recipeService.getRecipesByUserId(loggedInUser.getId());
-        return ResponseEntity.ok(myRecipes);
-    }
-
-    /**
-     * Endpoint: POST /api/recipes
-     * Protected endpoint: Allows Contributor or Admin to submit a new recipe.
-     * Newly created recipes default to status "PENDING".
+     * POST /api/recipes
+     * Protected: Allows Contributors or Admins to create a new recipe (starts as PENDING).
      */
     @PostMapping
-    public ResponseEntity<?> createRecipe(@RequestBody Recipe recipe, HttpSession session) {
-        User loggedInUser = (User) session.getAttribute("loggedInUser");
-        if (loggedInUser == null) {
-            return ResponseEntity.status(401).body(Map.of("message", "Please log in to add a recipe"));
+    @PreAuthorize("hasAnyRole('CONTRIBUTOR','ADMIN')")
+    public ResponseEntity<?> createRecipe(@RequestBody RecipeRequest request) {
+        User currentUser = SecurityUtils.getCurrentUser();
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Authentication required"));
         }
-
-        // Validate basic inputs
-        if (recipe.getTitle() == null || recipe.getTitle().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Recipe title is required"));
-        }
-        if (recipe.getIngredients() == null || recipe.getIngredients().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Ingredients are required"));
-        }
-        if (recipe.getInstructions() == null || recipe.getInstructions().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Instructions are required"));
-        }
-
-        try {
-            Recipe saved = recipeService.createRecipe(recipe, loggedInUser);
-            return ResponseEntity.ok(Map.of(
-                    "message", "Recipe submitted successfully! It is currently PENDING admin approval.",
-                    "recipe", saved
-            ));
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+        Recipe saved = recipeService.createRecipe(request, currentUser);
+        return ResponseEntity.ok(Map.of(
+                "message", "Recipe submitted successfully! It is currently PENDING admin approval.",
+                "recipe", saved
+        ));
     }
 
     /**
-     * Endpoint: PUT /api/recipes/{id}
-     * Protected endpoint: Update an existing recipe by its creator or Admin.
+     * PUT /api/recipes/{id}
+     * Protected: Updates an existing recipe (enforces owner or ADMIN check in service).
      */
     @PutMapping("/{id}")
-    public ResponseEntity<?> updateRecipe(@PathVariable Long id, @RequestBody Recipe recipe, HttpSession session) {
-        User loggedInUser = (User) session.getAttribute("loggedInUser");
-        if (loggedInUser == null) {
-            return ResponseEntity.status(401).body(Map.of("message", "Please log in to edit a recipe"));
+    @PreAuthorize("hasAnyRole('CONTRIBUTOR','ADMIN')")
+    public ResponseEntity<?> updateRecipe(@PathVariable Long id, @RequestBody RecipeRequest request) {
+        User currentUser = SecurityUtils.getCurrentUser();
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Authentication required"));
         }
-
-        try {
-            Recipe updated = recipeService.updateRecipe(id, recipe, loggedInUser);
-            return ResponseEntity.ok(Map.of(
-                    "message", "Recipe updated successfully!",
-                    "recipe", updated
-            ));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+        Recipe updated = recipeService.updateRecipe(id, request, currentUser);
+        return ResponseEntity.ok(Map.of(
+                "message", "Recipe updated successfully!",
+                "recipe", updated
+        ));
     }
 
     /**
-     * Endpoint: DELETE /api/recipes/{id}
-     * Protected endpoint: Delete a recipe by its creator or Admin.
+     * DELETE /api/recipes/{id}
+     * Protected: Deletes a recipe (enforces owner or ADMIN check in service).
      */
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteRecipe(@PathVariable Long id, HttpSession session) {
-        User loggedInUser = (User) session.getAttribute("loggedInUser");
-        if (loggedInUser == null) {
-            return ResponseEntity.status(401).body(Map.of("message", "Please log in to delete a recipe"));
+    @PreAuthorize("hasAnyRole('CONTRIBUTOR','ADMIN')")
+    public ResponseEntity<?> deleteRecipe(@PathVariable Long id) {
+        User currentUser = SecurityUtils.getCurrentUser();
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Authentication required"));
         }
-
-        try {
-            recipeService.deleteRecipe(id, loggedInUser);
-            return ResponseEntity.ok(Map.of("message", "Recipe deleted successfully"));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+        recipeService.deleteRecipe(id, currentUser);
+        return ResponseEntity.ok(Map.of("message", "Recipe deleted successfully"));
     }
 }

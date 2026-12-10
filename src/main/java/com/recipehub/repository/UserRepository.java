@@ -13,9 +13,12 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
 
-    // Custom query method automatically implemented by Spring Data JPA
+    // Finds a user by their email address (used as the login username)
     Optional<User> findByEmail(String email);
 
     // Checks if an email is already registered in the database
     boolean existsByEmail(String email);
+
+    // Checks if any user with the given role exists (used by admin provisioning)
+    boolean existsByRole(String role);
 }

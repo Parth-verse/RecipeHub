@@ -1,54 +1,93 @@
 package com.recipehub.service;
 
+import com.recipehub.dao.RecipeAnalyticsDao;
+import com.recipehub.dto.AdminStatsResponse;
+import com.recipehub.dto.CategoryStatsResponse;
+import com.recipehub.dto.RecipeRequest;
+import com.recipehub.dto.TrendingRecipeResponse;
+import com.recipehub.exception.ResourceNotFoundException;
+import com.recipehub.exception.UnauthorizedActionException;
 import com.recipehub.model.Recipe;
 import com.recipehub.model.User;
 import com.recipehub.repository.RecipeRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 /**
- * RecipeService manages business logic for recipe creation, search, retrieval, updates, and deletion.
+ * RecipeService coordinates recipe lifecycle, ownership checks, moderation,
+ * and JDBC-backed search and analytics.
  */
 @Service
 public class RecipeService {
 
     private final RecipeRepository recipeRepository;
+    private final RecipeAnalyticsDao recipeAnalyticsDao;
 
-    public RecipeService(RecipeRepository recipeRepository) {
+    public RecipeService(RecipeRepository recipeRepository,
+                         RecipeAnalyticsDao recipeAnalyticsDao) {
         this.recipeRepository = recipeRepository;
+        this.recipeAnalyticsDao = recipeAnalyticsDao;
     }
 
-    /**
-     * Retrieves all APPROVED recipes for the public website.
-     * Supports optional search query and category filter.
-     */
     public List<Recipe> getApprovedRecipes(String search, String category) {
-        if (search != null && !search.trim().isEmpty()) {
-            return recipeRepository.findByStatusAndTitleContainingIgnoreCase("APPROVED", search.trim());
-        }
-        if (category != null && !category.trim().isEmpty() && !category.equalsIgnoreCase("All")) {
-            return recipeRepository.findByStatusAndCategoryIgnoreCase("APPROVED", category.trim());
-        }
-        return recipeRepository.findByStatus("APPROVED");
+        return getApprovedRecipes(search, category, null, null);
     }
 
-    /**
-     * Retrieves a single recipe by its ID.
-     */
+    public List<Recipe> getApprovedRecipes(String search, String category, Double minRating, String sortBy) {
+        return recipeAnalyticsDao.searchApprovedRecipes(search, category, minRating, sortBy);
+    }
+
+    public List<TrendingRecipeResponse> getTrendingRecipes(int limit) {
+        return recipeAnalyticsDao.findTrendingRecipes(limit);
+    }
+
+    public List<CategoryStatsResponse> getCategoryStatistics() {
+        return recipeAnalyticsDao.getCategoryStatistics();
+    }
+
+    public AdminStatsResponse getPlatformStatistics() {
+        return recipeAnalyticsDao.getPlatformStatistics();
+    }
+
     public Recipe getRecipeById(Long id) {
         return recipeRepository.findById(id).orElse(null);
     }
 
     /**
-     * Adds a new recipe submitted by a Contributor.
-     * Newly submitted recipes always start with status "PENDING" for Admin approval.
+     * Returns a recipe if it is APPROVED, or if the viewer is the recipe owner or an ADMIN.
      */
-    public Recipe createRecipe(Recipe recipe, User user) {
+    public Recipe getRecipeByIdForViewer(Long id, User viewer) {
+        Recipe recipe = recipeRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Recipe not found with id: " + id));
+
+        if ("APPROVED".equalsIgnoreCase(recipe.getStatus())) {
+            return recipe;
+        }
+
+        boolean isOwner = viewer != null && recipe.getUserId() != null && recipe.getUserId().equals(viewer.getId());
+        boolean isAdmin = viewer != null && "ADMIN".equalsIgnoreCase(viewer.getRole());
+        if (!isOwner && !isAdmin) {
+            throw new UnauthorizedActionException("You do not have permission to view this recipe");
+        }
+        return recipe;
+    }
+
+    @Transactional
+    public Recipe createRecipe(RecipeRequest request, User user) {
         if (user == null) {
             throw new IllegalArgumentException("User must be logged in to create a recipe");
         }
+        validateRecipeRequest(request);
 
+        Recipe recipe = new Recipe();
+        recipe.setTitle(request.getTitle().trim());
+        recipe.setDescription(request.getDescription() != null ? request.getDescription().trim() : "");
+        recipe.setIngredients(request.getIngredients().trim());
+        recipe.setInstructions(request.getInstructions().trim());
+        recipe.setImageUrl(normalizeImageUrl(request.getImageUrl()));
+        recipe.setCategory(normalizeCategory(request.getCategory()));
         recipe.setUserId(user.getId());
         recipe.setAuthorName(user.getName());
         recipe.setStatus("PENDING");
@@ -57,31 +96,29 @@ public class RecipeService {
         return recipeRepository.save(recipe);
     }
 
-    /**
-     * Updates an existing recipe.
-     * Only the recipe's original author (or an ADMIN) is allowed to edit it.
-     */
-    public Recipe updateRecipe(Long id, Recipe updated, User user) {
-        Recipe existing = recipeRepository.findById(id).orElse(null);
-        if (existing == null) {
-            throw new IllegalArgumentException("Recipe not found with id: " + id);
+    @Transactional
+    public Recipe updateRecipe(Long id, RecipeRequest updated, User user) {
+        if (user == null) {
+            throw new IllegalArgumentException("User must be logged in to update a recipe");
         }
+        Recipe existing = recipeRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Recipe not found with id: " + id));
 
-        // Ownership / Admin check
         boolean isOwner = existing.getUserId() != null && existing.getUserId().equals(user.getId());
         boolean isAdmin = "ADMIN".equalsIgnoreCase(user.getRole());
         if (!isOwner && !isAdmin) {
-            throw new IllegalArgumentException("You are not authorized to edit this recipe");
+            throw new UnauthorizedActionException("You are not authorized to edit this recipe");
         }
 
-        existing.setTitle(updated.getTitle());
-        existing.setDescription(updated.getDescription());
-        existing.setIngredients(updated.getIngredients());
-        existing.setInstructions(updated.getInstructions());
-        existing.setImageUrl(updated.getImageUrl());
-        existing.setCategory(updated.getCategory());
+        validateRecipeRequest(updated);
 
-        // When contributor modifies, recipe goes back to PENDING for admin review
+        existing.setTitle(updated.getTitle().trim());
+        existing.setDescription(updated.getDescription() != null ? updated.getDescription().trim() : "");
+        existing.setIngredients(updated.getIngredients().trim());
+        existing.setInstructions(updated.getInstructions().trim());
+        existing.setImageUrl(normalizeImageUrl(updated.getImageUrl()));
+        existing.setCategory(normalizeCategory(updated.getCategory()));
+
         if (!isAdmin) {
             existing.setStatus("PENDING");
         }
@@ -89,49 +126,36 @@ public class RecipeService {
         return recipeRepository.save(existing);
     }
 
-    /**
-     * Deletes a recipe.
-     * Only the recipe owner or an ADMIN can delete it.
-     */
+    @Transactional
     public boolean deleteRecipe(Long id, User user) {
-        Recipe existing = recipeRepository.findById(id).orElse(null);
-        if (existing == null) {
-            throw new IllegalArgumentException("Recipe not found with id: " + id);
+        if (user == null) {
+            throw new IllegalArgumentException("User must be logged in to delete a recipe");
         }
+        Recipe existing = recipeRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Recipe not found with id: " + id));
 
         boolean isOwner = existing.getUserId() != null && existing.getUserId().equals(user.getId());
         boolean isAdmin = "ADMIN".equalsIgnoreCase(user.getRole());
         if (!isOwner && !isAdmin) {
-            throw new IllegalArgumentException("You are not authorized to delete this recipe");
+            throw new UnauthorizedActionException("You are not authorized to delete this recipe");
         }
 
         recipeRepository.delete(existing);
         return true;
     }
 
-    /**
-     * Returns all recipes created by the given contributor (for "My Recipes" page).
-     */
     public List<Recipe> getRecipesByUserId(Long userId) {
         return recipeRepository.findByUserId(userId);
     }
 
-    /**
-     * Retrieves all recipes with status "PENDING" awaiting Admin review.
-     */
     public List<Recipe> getPendingRecipes() {
         return recipeRepository.findByStatus("PENDING");
     }
 
-    /**
-     * Approves a recipe by its ID.
-     * Sets status to "APPROVED".
-     */
+    @Transactional
     public Recipe approveRecipe(Long id) {
-        Recipe recipe = recipeRepository.findById(id).orElse(null);
-        if (recipe == null) {
-            return null;
-        }
+        Recipe recipe = recipeRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Recipe not found with id: " + id));
         if ("APPROVED".equalsIgnoreCase(recipe.getStatus())) {
             throw new IllegalArgumentException("Recipe is already approved");
         }
@@ -139,15 +163,10 @@ public class RecipeService {
         return recipeRepository.save(recipe);
     }
 
-    /**
-     * Rejects a recipe by its ID.
-     * Sets status to "REJECTED".
-     */
+    @Transactional
     public Recipe rejectRecipe(Long id) {
-        Recipe recipe = recipeRepository.findById(id).orElse(null);
-        if (recipe == null) {
-            return null;
-        }
+        Recipe recipe = recipeRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Recipe not found with id: " + id));
         if ("REJECTED".equalsIgnoreCase(recipe.getStatus())) {
             throw new IllegalArgumentException("Recipe is already rejected");
         }
@@ -155,11 +174,41 @@ public class RecipeService {
         return recipeRepository.save(recipe);
     }
 
-    /**
-     * Saves a recipe directly (used by review rating updates).
-     */
+    @Transactional
     public Recipe save(Recipe recipe) {
         return recipeRepository.save(recipe);
     }
-}
 
+    private void validateRecipeRequest(RecipeRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Recipe payload is required");
+        }
+        if (request.getTitle() == null || request.getTitle().trim().length() < 3) {
+            throw new IllegalArgumentException("Recipe title must be at least 3 characters");
+        }
+        if (request.getIngredients() == null || request.getIngredients().trim().isEmpty()) {
+            throw new IllegalArgumentException("Ingredients are required");
+        }
+        if (request.getInstructions() == null || request.getInstructions().trim().isEmpty()) {
+            throw new IllegalArgumentException("Instructions are required");
+        }
+    }
+
+    private String normalizeImageUrl(String imageUrl) {
+        if (imageUrl == null || imageUrl.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = imageUrl.trim();
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            throw new IllegalArgumentException("Image URL must start with http:// or https://");
+        }
+        return trimmed;
+    }
+
+    private String normalizeCategory(String category) {
+        if (category == null || category.trim().isEmpty()) {
+            return "General";
+        }
+        return category.trim();
+    }
+}

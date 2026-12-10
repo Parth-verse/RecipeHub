@@ -49,6 +49,9 @@ public class Recipe {
     // Average rating calculated from user reviews (default 0.0)
     private Double averageRating = 0.0;
 
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private java.time.Instant createdAt;
+
     // Default no-argument constructor required by JPA
     public Recipe() {
     }
@@ -155,5 +158,13 @@ public class Recipe {
 
     public void setAverageRating(Double averageRating) {
         this.averageRating = averageRating;
+    }
+
+    public java.time.Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(java.time.Instant createdAt) {
+        this.createdAt = createdAt;
     }
 }

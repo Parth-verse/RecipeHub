@@ -1,5 +1,5 @@
 /**
- * recipe-details.js - Handles detailed recipe display, bookmarking, and reviews
+ * recipe-details.js - Detailed recipe display, CSRF-protected bookmarking and reviews
  */
 
 let currentRecipeId = null;
@@ -14,12 +14,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
     }
 
+    const user = await checkCurrentUser();
     await loadRecipeDetails();
     await checkSavedStatus();
     await loadReviews();
 
-    // Check login state to toggle review form
-    const user = await checkCurrentUser();
     const addReviewSec = document.getElementById('add-review-section');
     const loginPrompt = document.getElementById('login-to-review-msg');
 
@@ -31,7 +30,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (loginPrompt) loginPrompt.style.display = 'none';
     }
 
-    // Attach review form listener
     const reviewForm = document.getElementById('review-form');
     if (reviewForm) {
         reviewForm.addEventListener('submit', handleReviewSubmit);
@@ -40,9 +38,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 async function loadRecipeDetails() {
     try {
-        const res = await fetch(`/api/recipes/${currentRecipeId}`);
+        const res = await apiFetch(`/api/recipes/${currentRecipeId}`);
         if (!res.ok) {
-            document.getElementById('details-loading').innerHTML = '<p style="color: var(--status-rejected);">Recipe not found.</p>';
+            const errData = await res.json().catch(() => ({}));
+            document.getElementById('details-loading').innerHTML =
+                `<p style="color: var(--status-rejected);">${escapeHtml(errData.message || 'Recipe not found or access denied.')}</p>`;
             return;
         }
 
@@ -57,7 +57,14 @@ async function loadRecipeDetails() {
         document.getElementById('detail-category').textContent = recipe.category || 'General';
         document.getElementById('detail-description').textContent = recipe.description || '';
 
-        const ratingVal = recipe.averageRating && recipe.averageRating > 0 ? recipe.averageRating.toFixed(1) : 'No ratings';
+        const statusBadge = document.getElementById('detail-status');
+        if (statusBadge && recipe.status) {
+            statusBadge.textContent = recipe.status;
+            statusBadge.className = `status-badge ${recipe.status}`;
+            statusBadge.style.display = recipe.status !== 'APPROVED' ? 'inline-block' : 'none';
+        }
+
+        const ratingVal = recipe.averageRating && recipe.averageRating > 0 ? Number(recipe.averageRating).toFixed(1) : 'No ratings';
         document.getElementById('detail-rating').textContent = ratingVal;
 
         const img = document.getElementById('detail-img');
@@ -65,16 +72,13 @@ async function loadRecipeDetails() {
         img.alt = recipe.title;
         img.onerror = () => handleImageError(img);
 
-        // Render ingredients
         const ingBox = document.getElementById('detail-ingredients');
         const ingredients = recipe.ingredients || 'No ingredients listed.';
         ingBox.innerHTML = `<pre style="white-space: pre-line; font-family: inherit;">${escapeHtml(ingredients)}</pre>`;
 
-        // Render instructions
         const instBox = document.getElementById('detail-instructions');
         const instructions = recipe.instructions || 'No instructions listed.';
         instBox.innerHTML = `<pre style="white-space: pre-line; font-family: inherit;">${escapeHtml(instructions)}</pre>`;
-
     } catch (err) {
         console.error('Error loading recipe:', err);
         document.getElementById('details-loading').innerHTML = '<p style="color: var(--status-rejected);">Error loading recipe details.</p>';
@@ -86,7 +90,7 @@ async function checkSavedStatus() {
     if (!saveBtn) return;
 
     try {
-        const res = await fetch(`/api/recipes/${currentRecipeId}/is-saved`);
+        const res = await apiFetch(`/api/recipes/${currentRecipeId}/is-saved`);
         if (res.ok) {
             const data = await res.json();
             isCurrentlySaved = data.isSaved;
@@ -123,7 +127,7 @@ async function toggleSaveRecipe() {
 
     try {
         const method = isCurrentlySaved ? 'DELETE' : 'POST';
-        const res = await fetch(`/api/recipes/${currentRecipeId}/save`, { method });
+        const res = await apiFetch(`/api/recipes/${currentRecipeId}/save`, { method });
         const data = await res.json();
 
         if (res.ok) {
@@ -142,7 +146,7 @@ async function loadReviews() {
     if (!reviewsList) return;
 
     try {
-        const res = await fetch(`/api/recipes/${currentRecipeId}/reviews`);
+        const res = await apiFetch(`/api/recipes/${currentRecipeId}/reviews`);
         if (!res.ok) throw new Error('Failed to load reviews');
         const reviews = await res.json();
 
@@ -184,9 +188,8 @@ async function handleReviewSubmit(e) {
     const comment = document.getElementById('review-comment').value.trim();
 
     try {
-        const res = await fetch(`/api/recipes/${currentRecipeId}/reviews`, {
+        const res = await apiFetch(`/api/recipes/${currentRecipeId}/reviews`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ rating, comment })
         });
 
@@ -196,7 +199,7 @@ async function handleReviewSubmit(e) {
             showAlert('review-alert', 'Review submitted successfully!', 'success');
             document.getElementById('review-comment').value = '';
             await loadReviews();
-            await loadRecipeDetails(); // reload average rating
+            await loadRecipeDetails();
         } else {
             showAlert('review-alert', data.message || 'Failed to submit review', 'error');
         }
@@ -210,7 +213,7 @@ async function handleDeleteReview(reviewId) {
     if (!confirm('Are you sure you want to delete this review?')) return;
 
     try {
-        const res = await fetch(`/api/reviews/${reviewId}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/reviews/${reviewId}`, { method: 'DELETE' });
         if (res.ok) {
             await loadReviews();
             await loadRecipeDetails();

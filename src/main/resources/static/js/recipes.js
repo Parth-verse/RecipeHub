@@ -1,15 +1,17 @@
 /**
- * recipes.js - Public recipe catalog browsing and searching
+ * recipes.js - Public recipe catalog browsing, multi-criteria search, and sorting
  */
 
 let activeCategory = 'All';
 let activeSearch = '';
+let activeMinRating = '';
+let activeSort = 'rating';
 
 document.addEventListener('DOMContentLoaded', () => {
-    // Check URL parameters for search or category
     const urlParams = new URLSearchParams(window.location.search);
     const initialSearch = urlParams.get('search');
     const initialCategory = urlParams.get('category');
+    const initialSort = urlParams.get('sort');
 
     if (initialSearch) {
         activeSearch = initialSearch;
@@ -21,9 +23,14 @@ document.addEventListener('DOMContentLoaded', () => {
         updateCategoryButtonsUI(initialCategory);
     }
 
+    if (initialSort) {
+        activeSort = initialSort;
+        const sortEl = document.getElementById('filter-sort');
+        if (sortEl) sortEl.value = initialSort;
+    }
+
     loadCatalogRecipes();
 
-    // Search form listener
     const searchForm = document.getElementById('recipes-search-form');
     if (searchForm) {
         searchForm.addEventListener('submit', (e) => {
@@ -33,12 +40,23 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Clear search listener
     const clearBtn = document.getElementById('btn-clear-search');
     if (clearBtn) {
-        clearBtn.addEventListener('click', () => {
-            document.getElementById('recipe-search-input').value = '';
-            activeSearch = '';
+        clearBtn.addEventListener('click', resetFilters);
+    }
+
+    const minRatingEl = document.getElementById('filter-min-rating');
+    if (minRatingEl) {
+        minRatingEl.addEventListener('change', (e) => {
+            activeMinRating = e.target.value;
+            loadCatalogRecipes();
+        });
+    }
+
+    const sortEl = document.getElementById('filter-sort');
+    if (sortEl) {
+        sortEl.addEventListener('change', (e) => {
+            activeSort = e.target.value;
             loadCatalogRecipes();
         });
     }
@@ -46,26 +64,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function loadCatalogRecipes() {
     const grid = document.getElementById('recipe-catalog-grid');
+    const countBadge = document.getElementById('results-count-badge');
     if (!grid) return;
 
     grid.innerHTML = '<p style="text-align:center; color: var(--text-muted); grid-column: 1/-1;">Loading recipes...</p>';
 
     try {
-        let url = '/api/recipes?';
-        const params = [];
+        const params = new URLSearchParams();
+        if (activeSearch) params.set('search', activeSearch);
+        if (activeCategory && activeCategory !== 'All') params.set('category', activeCategory);
+        if (activeMinRating) params.set('minRating', activeMinRating);
+        if (activeSort) params.set('sort', activeSort);
 
-        if (activeSearch) {
-            params.push(`search=${encodeURIComponent(activeSearch)}`);
-        }
-        if (activeCategory && activeCategory !== 'All') {
-            params.push(`category=${encodeURIComponent(activeCategory)}`);
-        }
-
-        url += params.join('&');
+        const queryString = params.toString();
+        const url = queryString ? `/api/recipes?${queryString}` : '/api/recipes';
 
         const res = await fetch(url);
         if (!res.ok) throw new Error('Failed to load recipes');
         const recipes = await res.json();
+
+        if (countBadge) {
+            countBadge.textContent = `${recipes.length} recipe${recipes.length === 1 ? '' : 's'} found`;
+        }
 
         if (recipes.length === 0) {
             grid.innerHTML = `
@@ -99,7 +119,13 @@ function updateCategoryButtonsUI(category) {
 function resetFilters() {
     activeSearch = '';
     activeCategory = 'All';
+    activeMinRating = '';
+    activeSort = 'rating';
     document.getElementById('recipe-search-input').value = '';
+    const minRatingEl = document.getElementById('filter-min-rating');
+    if (minRatingEl) minRatingEl.value = '';
+    const sortEl = document.getElementById('filter-sort');
+    if (sortEl) sortEl.value = 'rating';
     updateCategoryButtonsUI('All');
     loadCatalogRecipes();
 }
@@ -107,7 +133,7 @@ function resetFilters() {
 function renderRecipeCard(recipe) {
     const imgUrl = recipe.imageUrl || window.DEFAULT_RECIPE_IMAGE;
     const ratingDisplay = recipe.averageRating && recipe.averageRating > 0
-        ? `<span class="star">★</span> ${recipe.averageRating.toFixed(1)}`
+        ? `<span class="star">★</span> ${Number(recipe.averageRating).toFixed(1)}`
         : `<span style="color: var(--text-muted); font-weight: normal;">No ratings</span>`;
 
     return `

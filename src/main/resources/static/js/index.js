@@ -1,8 +1,9 @@
 /**
- * index.js - Homepage recipe loader and category filter
+ * index.js - Homepage trending section, recipe loader, and category filter
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+    loadTrendingRecipes();
     loadFeaturedRecipes();
 
     const searchForm = document.getElementById('hero-search-form');
@@ -16,6 +17,29 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 });
+
+async function loadTrendingRecipes() {
+    const grid = document.getElementById('trending-recipes-grid');
+    if (!grid) return;
+
+    grid.innerHTML = '<p style="text-align:center; color: var(--text-muted); grid-column: 1/-1;">Loading trending dishes...</p>';
+
+    try {
+        const res = await fetch('/api/recipes/trending?limit=3');
+        if (!res.ok) throw new Error('Failed to load trending recipes');
+        const trending = await res.json();
+
+        if (trending.length === 0) {
+            grid.innerHTML = '<p style="text-align:center; color: var(--text-muted); grid-column: 1/-1;">No trending recipes yet.</p>';
+            return;
+        }
+
+        grid.innerHTML = trending.map(recipe => renderRecipeCard(recipe, true)).join('');
+    } catch (err) {
+        console.error('Error fetching trending recipes:', err);
+        grid.innerHTML = '<p style="text-align:center; color: var(--text-muted); grid-column: 1/-1;">Trending recipes unavailable right now.</p>';
+    }
+}
 
 async function loadFeaturedRecipes(category = '') {
     const grid = document.getElementById('featured-recipes-grid');
@@ -38,7 +62,7 @@ async function loadFeaturedRecipes(category = '') {
             return;
         }
 
-        grid.innerHTML = recipes.map(recipe => renderRecipeCard(recipe)).join('');
+        grid.innerHTML = recipes.map(recipe => renderRecipeCard(recipe, false)).join('');
     } catch (err) {
         console.error('Error fetching recipes:', err);
         grid.innerHTML = '<p style="text-align:center; color: var(--status-rejected); grid-column: 1/-1;">Failed to load recipes.</p>';
@@ -58,11 +82,15 @@ function filterHomeCategory(category) {
     loadFeaturedRecipes(category);
 }
 
-function renderRecipeCard(recipe) {
+function renderRecipeCard(recipe, showPopularity = false) {
     const imgUrl = recipe.imageUrl || window.DEFAULT_RECIPE_IMAGE;
     const ratingDisplay = recipe.averageRating && recipe.averageRating > 0
-        ? `<span class="star">★</span> ${recipe.averageRating.toFixed(1)}`
+        ? `<span class="star">★</span> ${Number(recipe.averageRating).toFixed(1)}`
         : `<span style="color: var(--text-muted); font-weight: normal;">No ratings</span>`;
+
+    const popularityBadge = showPopularity
+        ? `<div class="trending-meta"><span>💬 ${recipe.reviewCount || 0} reviews</span><span>🔖 ${recipe.savedCount || 0} saves</span></div>`
+        : '';
 
     return `
         <div class="recipe-card">
@@ -74,6 +102,7 @@ function renderRecipeCard(recipe) {
                 </div>
                 <a href="recipe-details.html?id=${recipe.id}" class="recipe-card-title">${escapeHtml(recipe.title)}</a>
                 <p class="recipe-card-desc">${escapeHtml(recipe.description || 'Delicious home-cooked recipe.')}</p>
+                ${popularityBadge}
                 <div class="recipe-card-footer">
                     <span>By ${escapeHtml(recipe.authorName || 'Chef')}</span>
                     <a href="recipe-details.html?id=${recipe.id}" class="btn-primary" style="padding: 6px 14px; font-size: 0.82rem;">View Recipe</a>

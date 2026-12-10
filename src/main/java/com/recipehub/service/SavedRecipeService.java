@@ -1,5 +1,7 @@
 package com.recipehub.service;
 
+import com.recipehub.exception.ConflictException;
+import com.recipehub.exception.ResourceNotFoundException;
 import com.recipehub.model.Recipe;
 import com.recipehub.model.SavedRecipe;
 import com.recipehub.model.User;
@@ -12,8 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * SavedRecipeService handles business logic for bookmarking, removing,
- * and listing saved recipes for users.
+ * SavedRecipeService handles bookmarking, removing, and listing saved recipes for users.
  */
 @Service
 public class SavedRecipeService {
@@ -26,59 +27,46 @@ public class SavedRecipeService {
         this.recipeRepository = recipeRepository;
     }
 
-    /**
-     * Saves a recipe to the user's bookmarks.
-     * Prevents duplicate saves.
-     */
+    @Transactional
     public SavedRecipe saveRecipe(Long recipeId, User user) {
-        Recipe recipe = recipeRepository.findById(recipeId).orElse(null);
-        if (recipe == null) {
-            throw new IllegalArgumentException("Recipe not found with id: " + recipeId);
+        if (user == null) {
+            throw new IllegalArgumentException("User must be logged in to save recipes");
         }
+        Recipe recipe = recipeRepository.findById(recipeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Recipe not found with id: " + recipeId));
 
+        if (!"APPROVED".equalsIgnoreCase(recipe.getStatus())) {
+            throw new IllegalArgumentException("Only approved recipes can be saved");
+        }
         if (savedRecipeRepository.existsByUserIdAndRecipeId(user.getId(), recipeId)) {
-            throw new IllegalArgumentException("Recipe is already saved in your collection");
+            throw new ConflictException("Recipe is already saved in your collection");
         }
 
-        SavedRecipe saved = new SavedRecipe(user.getId(), recipeId);
-        return savedRecipeRepository.save(saved);
+        return savedRecipeRepository.save(new SavedRecipe(user.getId(), recipeId));
     }
 
-    /**
-     * Removes a recipe from the user's bookmarks.
-     */
     @Transactional
     public boolean removeSavedRecipe(Long recipeId, User user) {
-        SavedRecipe bookmark = savedRecipeRepository.findByUserIdAndRecipeId(user.getId(), recipeId).orElse(null);
-        if (bookmark == null) {
-            throw new IllegalArgumentException("Recipe is not in your saved collection");
+        if (user == null) {
+            throw new IllegalArgumentException("User must be logged in to remove saved recipes");
         }
+        SavedRecipe bookmark = savedRecipeRepository.findByUserIdAndRecipeId(user.getId(), recipeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Recipe is not in your saved collection"));
 
         savedRecipeRepository.delete(bookmark);
         return true;
     }
 
-    /**
-     * Retrieves the full Recipe objects that the user has saved.
-     * This allows the "My Saved Recipes" page to directly display recipe cards.
-     */
     public List<Recipe> getSavedRecipesForUser(Long userId) {
         List<SavedRecipe> bookmarks = savedRecipeRepository.findByUserId(userId);
         List<Recipe> recipes = new ArrayList<>();
 
         for (SavedRecipe sr : bookmarks) {
-            Recipe recipe = recipeRepository.findById(sr.getRecipeId()).orElse(null);
-            if (recipe != null) {
-                recipes.add(recipe);
-            }
+            recipeRepository.findById(sr.getRecipeId()).ifPresent(recipes::add);
         }
-
         return recipes;
     }
 
-    /**
-     * Checks if a specific recipe is saved by the given user.
-     */
     public boolean isRecipeSaved(Long recipeId, Long userId) {
         return savedRecipeRepository.existsByUserIdAndRecipeId(userId, recipeId);
     }
