@@ -133,14 +133,82 @@ class SecurityAndApiIntegrationTest {
     }
 
     @Test
-    void csrfProtection_blocksRequestsWithoutToken() throws Exception {
+    void csrfProtection_blocksMissingAndInvalidTokensAcrossPostPutDelete() throws Exception {
+        var chefPrincipal = user(new com.recipehub.config.RecipeHubUserDetails(contributor1));
+        var adminPrincipal = user(new com.recipehub.config.RecipeHubUserDetails(admin));
+
+        // Missing CSRF token on POST, PUT, DELETE -> 403 Forbidden
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"alice@recipehub.test\",\"password\":\"AlicePass123!\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/admin/recipes/" + pendingRecipe.getId() + "/approve")
+                        .with(adminPrincipal))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/recipes/" + approvedRecipe.getId())
+                        .with(chefPrincipal))
+                .andExpect(status().isForbidden());
+
+        // Mismatched / invalid X-XSRF-TOKEN header on POST, PUT, DELETE -> 403 Forbidden
+        mockMvc.perform(post("/api/recipes")
+                        .with(chefPrincipal)
+                        .cookie(new Cookie("XSRF-TOKEN", "expected-token"))
+                        .header("X-XSRF-TOKEN", "wrong-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Test\",\"ingredients\":\"A\",\"instructions\":\"B\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/recipes/" + approvedRecipe.getId())
+                        .with(chefPrincipal)
+                        .cookie(new Cookie("XSRF-TOKEN", "expected-token"))
+                        .header("X-XSRF-TOKEN", "wrong-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Test\",\"ingredients\":\"A\",\"instructions\":\"B\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/recipes/" + approvedRecipe.getId())
+                        .with(chefPrincipal)
+                        .cookie(new Cookie("XSRF-TOKEN", "expected-token"))
+                        .header("X-XSRF-TOKEN", "wrong-token"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void concurrentSessionLimit_expiresOlderSessionForSameUser() throws Exception {
         String loginBody = """
                 {"email":"alice@recipehub.test","password":"AlicePass123!"}
                 """;
-        mockMvc.perform(post("/api/auth/login")
+
+        MvcResult firstLogin = mockMvc.perform(post("/api/auth/login")
+                        .with(xsrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(loginBody))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession firstSession = (MockHttpSession) firstLogin.getRequest().getSession(false);
+        assertNotNull(firstSession);
+
+        // Second login for same user should expire firstSession (maximumSessions = 1)
+        MvcResult secondLogin = mockMvc.perform(post("/api/auth/login")
+                        .with(xsrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession secondSession = (MockHttpSession) secondLogin.getRequest().getSession(false);
+        assertNotNull(secondSession);
+        assertNotEquals(firstSession.getId(), secondSession.getId());
+
+        // First session is rejected with 401 JSON by ConcurrentSessionFilter
+        mockMvc.perform(get("/api/saved-recipes").session(firstSession))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        // Second (active) session remains valid
+        mockMvc.perform(get("/api/saved-recipes").session(secondSession))
+                .andExpect(status().isOk());
     }
 
     @Test

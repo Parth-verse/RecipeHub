@@ -7,6 +7,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * RecipeHubUserDetails wraps the application's User entity into Spring Security's
@@ -75,5 +76,20 @@ public class RecipeHubUserDetails implements UserDetails {
      */
     public User getUser() {
         return user;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof RecipeHubUserDetails other)) return false;
+        String email = getUsername();
+        String otherEmail = other.getUsername();
+        return email != null && otherEmail != null && email.equalsIgnoreCase(otherEmail);
+    }
+
+    @Override
+    public int hashCode() {
+        String email = getUsername();
+        return Objects.hash(email != null ? email.toLowerCase() : null);
     }
 }

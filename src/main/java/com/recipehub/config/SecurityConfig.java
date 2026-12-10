@@ -1,6 +1,8 @@
 package com.recipehub.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -27,6 +29,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -155,35 +158,34 @@ public class SecurityConfig {
                 .sessionFixation().changeSessionId()
                 .maximumSessions(1)
                     .sessionRegistry(sessionRegistry)
-                    .expiredUrl("/login.html?expired=true")
+                    .expiredSessionStrategy(event -> {
+                        HttpServletRequest req = event.getRequest();
+                        HttpServletResponse res = event.getResponse();
+                        if (isBrowserHtmlRequest(req)) {
+                            res.sendRedirect("/login.html?expired=true");
+                            return;
+                        }
+                        writeJsonError(res, HttpStatus.UNAUTHORIZED,
+                                "Session expired due to a new login. Please log in again.");
+                    })
             )
 
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint((request, response, authException) -> {
-                    String accept = request.getHeader("Accept");
-                    boolean isBrowserHtml = accept != null && accept.contains("text/html")
-                            && !request.getRequestURI().startsWith("/api/");
-                    if (isBrowserHtml) {
+                    if (isBrowserHtmlRequest(request)) {
                         response.sendRedirect("/login.html");
                         return;
                     }
-                    response.setStatus(HttpStatus.UNAUTHORIZED.value());
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    objectMapper.writeValue(response.getWriter(),
-                        Map.of("status", 401, "message", "Authentication required. Please log in."));
+                    writeJsonError(response, HttpStatus.UNAUTHORIZED,
+                            "Authentication required. Please log in.");
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
-                    String accept = request.getHeader("Accept");
-                    boolean isBrowserHtml = accept != null && accept.contains("text/html")
-                            && !request.getRequestURI().startsWith("/api/");
-                    if (isBrowserHtml) {
+                    if (isBrowserHtmlRequest(request)) {
                         response.sendRedirect("/index.html");
                         return;
                     }
-                    response.setStatus(HttpStatus.FORBIDDEN.value());
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    objectMapper.writeValue(response.getWriter(),
-                        Map.of("status", 403, "message", "Access denied. You do not have permission to perform this action."));
+                    writeJsonError(response, HttpStatus.FORBIDDEN,
+                            "Access denied. You do not have permission to perform this action.");
                 })
             )
 
@@ -192,5 +194,21 @@ public class SecurityConfig {
             .authenticationProvider(authenticationProvider());
 
         return http.build();
+    }
+
+    private boolean isBrowserHtmlRequest(HttpServletRequest request) {
+        String accept = request.getHeader("Accept");
+        return accept != null
+                && accept.contains("text/html")
+                && !request.getRequestURI().startsWith("/api/");
+    }
+
+    private void writeJsonError(HttpServletResponse response,
+                                HttpStatus status,
+                                String message) throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        objectMapper.writeValue(response.getWriter(),
+                Map.of("status", status.value(), "message", message));
     }
 }
