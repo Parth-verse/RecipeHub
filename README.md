@@ -186,3 +186,16 @@ mvn test
 - **Unit Tests (`UserServiceTest`, `RecipeServiceTest`, `ReviewServiceTest`, `SavedRecipeServiceTest`)**: Password hashing, public ADMIN registration blocking, ownership checks, review rating recalculation, duplicate prevention, and bookmark validation.
 - **JDBC DAO Tests (`RecipeAnalyticsJdbcDaoTest`)**: Parameterized multi-criteria search, SQL injection resilience, trending score aggregation, category breakdown, and admin statistics.
 - **Security & API Integration Tests (`SecurityAndApiIntegrationTest`)**: Login + session ID rotation (session fixation protection), invalid login handling, CSRF enforcement, logout session invalidation, role-based URL & method authorization (`ADMIN`, `CONTRIBUTOR`, `EXPLORER`, anonymous), and end-to-end recipe/moderation/review/bookmark flows.
+
+
+
+---
+
+## Future Improvements
+
+- Add pagination for recipe listings.
+- Introduce nutrition information for recipes.
+- Improve the user interface and mobile responsiveness.
+- Expand recipe discovery and filtering options.
+- Enhance automated testing and application performance.
+
